@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Superscatter Slots</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  :root{ --reels:6; --rows:6; --cellH:60px; --gap:6px; --rowFudge:0px; }
+  *{ box-sizing:border-box }
+  @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap');
+  body{font-family:'Poppins',sans-serif;background:radial-gradient(circle,#1a2a6c,#0d153a);color:#f0f0f0;overflow-x:hidden}
+  .slot-machine{background:rgba(10,20,50,.85);border:4px solid #4a90e2;box-shadow:0 0 40px rgba(74,144,226,.7)}
+  .machine-inner{display:flex;flex-direction:column;gap:10px;max-height:85vh}
+  .reels-container{
+    display:grid;grid-template-columns:repeat(var(--reels),1fr);
+    gap:var(--gap);padding:10px;background:rgba(0,0,0,.35);
+    border-radius:10px;border:2px solid #2a4a8c;overflow:hidden
+  }
+  .reel{
+    background:#0d153a;border-radius:8px;overflow:hidden;
+    height:calc(var(--rows)*var(--cellH) + var(--rowFudge));position:relative
+  }
+  .reel-symbols{position:absolute;top:0;left:0;width:100%;will-change:transform}
+  .symbol{
+    display:flex;align-items:center;justify-content:center;   /* no line-height bleed */
+    height:var(--cellH);
+    font-size:clamp(18px,calc(var(--cellH)*.52),42px);
+    text-align:center;text-shadow:0 0 10px rgba(255,255,255,.5);
+    transition:transform .3s ease,opacity .3s ease
+  }
+  .symbol.clearing{transform:scale(0);opacity:0}
+  .multiplier{
+    position:absolute;bottom:6px;right:6px;
+    font-size:clamp(10px,calc(var(--cellH)*.28),16px);
+    font-weight:bold;background-color:rgba(255,215,0,.92);color:#0d153a;
+    border-radius:50%;width:calc(var(--cellH)*.4);height:calc(var(--cellH)*.4);
+    line-height:calc(var(--cellH)*.4);text-align:center
+  }
+  .win-animation{animation:win-pulse .8s infinite}
+  @keyframes win-pulse{0%,100%{transform:scale(1);text-shadow:0 0 10px rgba(255,215,0,.7)}50%{transform:scale(1.2);text-shadow:0 0 25px rgba(255,215,0,1)}}
+  .btn-spin{background:linear-gradient(145deg,#f7b733,#fc4a1a);transition:all .2s ease-in-out;box-shadow:0 5px 15px rgba(0,0,0,.3)}
+  .btn-spin:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.4)}
+  .btn-spin:disabled{background:#555;cursor:not-allowed;opacity:.6}
+  .badge{padding:.15rem .5rem;border-radius:.5rem;font-weight:700;font-size:.9rem}
+  .statusbar{background:rgba(0,0,0,.3)}
+  .controls-bar{position:sticky;bottom:0;background:rgba(0,0,0,.45);backdrop-filter:blur(3px);border-radius:12px;padding:.5rem}
+</style>
+</head>
+<body class="min-h-screen w-full flex items-center justify-center p-4">
+  <div class="w-full max-w-5xl mx-auto">
+    <header class="text-center mb-4">
+      <h1 class="text-4xl md:text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 via-orange-500 to-red-600">Superscatter Slots</h1>
+      <p class="text-blue-300">Land 4+ Stars (✨) for Super Spins! Press <span class="font-semibold">Space</span> to spin.</p>
+    </header>
+
+    <main class="slot-machine rounded-2xl p-3 md:p-4">
+      <div class="machine-inner">
+        <div class="reels-container" id="reels-container"></div>
+
+        <div id="win-display" class="text-center text-3xl md:text-4xl font-bold my-1 h-10 text-yellow-400 transition-all duration-300"></div>
+
+        <div id="statusbar" class="statusbar flex flex-wrap gap-3 justify-between items-center p-3 rounded-lg text-base md:text-lg">
+          <div class="flex items-center gap-3">
+            <span class="font-semibold text-blue-300">Balance:</span>
+            <span id="balance-display" class="font-bold text-white">10000</span>
+            <span id="mode-badge" class="badge hidden bg-purple-500/30 text-purple-200 border border-purple-400/50">SUPER SPINS</span>
+            <span id="bonus-left" class="text-purple-200"></span>
+            <span id="bonus-total-wrap" class="hidden">
+              <span class="font-semibold text-purple-200">Bonus Total:</span>
+              <span id="bonus-total" class="font-bold text-yellow-300">0</span>
+            </span>
+          </div>
+          <div>
+            <span class="font-semibold text-blue-300">Spin Win:</span>
+            <span id="spin-total-win" class="font-bold text-yellow-400">0</span>
+          </div>
+        </div>
+
+        <div class="controls-bar">
+          <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
+            <div class="flex items-center gap-2">
+              <span class="font-semibold">BET:</span>
+              <button id="bet-down" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition">-</button>
+              <span id="bet-display" class="font-bold text-xl w-16 text-center">10</span>
+              <button id="bet-up" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition">+</button>
+            </div>
+            <button id="spin-button" class="btn-spin text-white font-bold text-2xl py-3 px-12 rounded-lg w-full sm:w-auto">SPIN</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <section class="mt-4 bg-black bg-opacity-20 p-4 rounded-lg max-h-60 overflow-y-auto">
+      <h2 class="text-xl font-semibold mb-2 text-blue-200 border-b border-blue-400 pb-1">Spin History</h2>
+      <ul id="history-log" class="space-y-1 text-sm"><li class="text-gray-400">Spin results will appear here...</li></ul>
+    </section>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.min.js"></script>
+  <script>
+  document.addEventListener('DOMContentLoaded', () => {
+    // ===== TUNE THESE =====
+    const REEL_COUNT = 9;          // change freely
+    const SYMBOLS_PER_REEL = 4;    // change freely (rows)
+
+    // ===== PAYTABLE =====
+    const SYMBOLS = {
+      '💎': { payout: 100, name: 'Diamond' },
+      '👑': { payout: 50,  name: 'Crown'   },
+      '🔔': { payout: 20,  name: 'Bell'    },
+      '🍉': { payout: 12,  name: 'Watermelon' },
+      '🍇': { payout: 8,   name: 'Grapes'  },
+      '🍊': { payout: 4,   name: 'Orange'  },
+      '🍓': { payout: 6,   name: 'Strawberry' },
+      '🍋': { payout: 3,   name: 'Lemon'     },
+      '🍒': { payout: 3,   name: 'Cherry'    },
+      '🥝': { payout: 5,   name: 'Kiwi'      },
+      '🍍': { payout: 7,   name: 'Pineapple' },
+      '🍌': { payout: 5,   name: 'Banana'    },
+      '🍏': { payout: 4,   name: 'Green Apple' },
+      '✨': { payout: 0,   name: 'Scatter' }
+    };
+
+    // ===== ODDS (EDIT) =====
+    const SYMBOL_WEIGHTS = {
+      '💎':3,'👑':5,'🔔':8,'🍉':12,'🍇':14,'🍊':16,
+      '🍓':12,'🍋':16,'🍒':16,'🥝':12,'🍍':14,'🍌':13,'🍏':15,
+      '✨': 4
+    };
+
+    const MULTIPLIERS_BASE  = [2,3,5,10,25];
+    const MULTIPLIERS_BONUS = [2,3,5,10,25,50];
+    const BASE_MULT_CHANCE  = 0.01;
+    const BONUS_MULT_CHANCE = 0.18;
+    const MULT_CAP = 1000;
+
+    const BET_AMOUNTS = [10,20,50,100,200,500];
+    const PAY_SCALE = {6:.2,7:.4,8:.8,9:1.4,10:2.2,11:3.2,12:4.5,13:6,14:8,15:10};
+
+    // ===== STATE =====
+    let balance = 10000;
+    let currentBetIndex = 0;
+    let isSpinning = false;
+    let spinTotalWin = 0;
+    let spinCounter = 0;
+    let currentReelSymbols = [];
+    let inBonus = false;
+    let bonusSpinsLeft = 0;
+    let bonusSessionTotal = 0;
+    let CELL_PX = 60;
+
+    // ===== DOM =====
+    const reelsContainer = document.getElementById('reels-container');
+    const spinButton = document.getElementById('spin-button');
+    const balanceDisplay = document.getElementById('balance-display');
+    const betDisplay = document.getElementById('bet-display');
+    const betUpButton = document.getElementById('bet-up');
+    const betDownButton = document.getElementById('bet-down');
+    const winDisplay = document.getElementById('win-display');
+    const historyLog = document.getElementById('history-log');
+    const spinTotalWinDisplay = document.getElementById('spin-total-win');
+    const modeBadge = document.getElementById('mode-badge');
+    const bonusLeft = document.getElementById('bonus-left');
+    const bonusTotalWrap = document.getElementById('bonus-total-wrap');
+    const bonusTotalEl = document.getElementById('bonus-total');
+    const machineInner = document.querySelector('.machine-inner');
+    const statusbar = document.getElementById('statusbar');
+
+    // ===== SOUND =====
+    const hasTone = () => typeof window.Tone !== 'undefined';
+    let winSound, scatterSound, tumbleSound, spinSound;
+    function initSounds(){
+      if (!hasTone()){
+        const mute = { triggerAttackRelease: ()=>{} };
+        winSound=scatterSound=tumbleSound=spinSound=mute; return;
+      }
+      winSound = new Tone.PolySynth(Tone.Synth,{oscillator:{type:'sine'}}).toDestination();
+      scatterSound = new Tone.Synth().toDestination();
+      tumbleSound  = new Tone.MembraneSynth().toDestination();
+      spinSound    = new Tone.NoiseSynth({envelope:{attack:.005,decay:.1,sustain:0}}).toDestination();
+    }
+    initSounds();
+
+    // ===== LAYOUT =====
+    function applyLayoutVars(){
+      reelsContainer.style.setProperty('--reels', REEL_COUNT);
+      reelsContainer.style.setProperty('--rows', SYMBOLS_PER_REEL);
+
+      const cs = getComputedStyle(reelsContainer);
+      const gap = parseFloat(cs.gap) || 6;
+      const w = reelsContainer.clientWidth || 800;
+      const trackW = Math.floor((w - gap*(REEL_COUNT-1)) / Math.max(1, REEL_COUNT));
+
+      const vh = window.innerHeight || 800;
+      const headerH = (document.querySelector('header')?.getBoundingClientRect().height) || 80;
+      const statusH = (statusbar?.getBoundingClientRect().height) || 64;
+      const controlsH = (document.querySelector('.controls-bar')?.getBoundingClientRect().height) || 90;
+      const chrome = 64;
+      const avail = Math.max(180, vh - headerH - statusH - controlsH - chrome);
+
+      let trackH = Math.floor(avail / SYMBOLS_PER_REEL);
+      CELL_PX = Math.max(44, Math.min(trackW, trackH, 100));
+      CELL_PX = Math.floor(CELL_PX); // snap
+      reelsContainer.style.setProperty('--cellH', CELL_PX + 'px');
+
+      machineInner.style.maxHeight = Math.floor(vh * 0.85) + 'px';
+
+      // dynamic fudge: ensure reel height >= rows * cell
+      setTimeout(fitRowFudge, 0);
+    }
+
+    function fitRowFudge(){
+      const reel = reelsContainer.querySelector('.reel');
+      if (!reel) return;
+      reelsContainer.style.setProperty('--rowFudge','0px'); // reset
+      void reel.offsetHeight;
+      const target = Math.round(CELL_PX * SYMBOLS_PER_REEL);
+      const actual = reel.clientHeight;
+      if (actual < target){
+        const fudge = (target - actual) + 2; // +2 safety
+        reelsContainer.style.setProperty('--rowFudge', fudge + 'px');
+      }
+    }
+
+    // ===== INIT / UI =====
+    function init(){
+      reelsContainer.innerHTML='';
+      for(let i=0;i<REEL_COUNT;i++){
+        const reel=document.createElement('div'); reel.className='reel';
+        const holder=document.createElement('div'); holder.className='reel-symbols';
+        reel.appendChild(holder); reelsContainer.appendChild(reel);
+      }
+      applyLayoutVars();
+      updateBetDisplay(); updateBalanceDisplay(); updateBonusUI();
+    }
+    function updateBalanceDisplay(){ balanceDisplay.textContent = Math.round(balance); }
+    function updateBetDisplay(){ betDisplay.textContent = BET_AMOUNTS[currentBetIndex]; }
+    function updateSpinTotalWinDisplay(){ spinTotalWinDisplay.textContent = Math.round(spinTotalWin); }
+    function updateBonusUI(){
+      if (inBonus){
+        modeBadge.classList.remove('hidden');
+        bonusLeft.textContent = `Spins left: ${bonusSpinsLeft}`;
+        bonusTotalWrap.classList.remove('hidden');
+        bonusTotalEl.textContent = Math.round(bonusSessionTotal);
+      } else {
+        modeBadge.classList.add('hidden');
+        bonusLeft.textContent = '';
+        bonusTotalWrap.classList.add('hidden');
+      }
+    }
+    function handleBetChange(d){
+      if (isSpinning || inBonus) return;
+      currentBetIndex = Math.max(0, Math.min(BET_AMOUNTS.length-1, currentBetIndex+d));
+      updateBetDisplay();
+    }
+    function clearWinAnimations(){ document.querySelectorAll('.win-animation').forEach(el=>el.classList.remove('win-animation')); }
+    function animateWinningSymbols(pos){ pos.forEach(({reel,row})=>{ const el=reelsContainer.children[reel].querySelector('.reel-symbols').children[row]; if(el) el.classList.add('win-animation'); }); }
+
+    // ===== RNG =====
+    function weightedSymbol(weights){
+      const entries = Object.entries(weights).filter(([,v])=>Number(v)>0);
+      const total = entries.reduce((a,[,v])=>a+Number(v),0);
+      let r = Math.random()*total;
+      for (const [sym, w] of entries){ r -= Number(w); if (r <= 0) return sym; }
+      return entries.length ? entries[entries.length-1][0] : '🍊';
+    }
+    function getRandomSymbolData(){
+      const symbol = weightedSymbol(SYMBOL_WEIGHTS);
+      const pool = inBonus ? MULTIPLIERS_BONUS : MULTIPLIERS_BASE;
+      const chance = inBonus ? BONUS_MULT_CHANCE : BASE_MULT_CHANCE;
+      let multiplier = 1;
+      if (Math.random() < chance) multiplier = pool[(Math.random()*pool.length)|0];
+      return { symbol, multiplier, id: Math.random() };
+    }
+
+    // ===== DOM HELPERS =====
+    function createSymbolElement(s){
+      const el = document.createElement('div');
+      el.className='symbol'; el.textContent=s.symbol;
+      if (s.multiplier>1){ const m=document.createElement('div'); m.className='multiplier'; m.textContent='x'+s.multiplier; el.appendChild(m); }
+      return el;
+    }
+    function renderBoardToDOM(board){
+      for (let c=0;c<REEL_COUNT;c++){
+        const holder = reelsContainer.children[c].querySelector('.reel-symbols');
+        holder.innerHTML='';
+        for (let r=0;r<SYMBOLS_PER_REEL;r++) holder.appendChild(createSymbolElement(board[c][r]));
+      }
+    }
+
+    // ===== SPIN FLOW =====
+    async function spin(){
+      if (isSpinning) return;
+      if (hasTone() && Tone.context.state!=='running'){ await Tone.start(); }
+
+      applyLayoutVars(); // keep rows fully visible
+
+      isSpinning = true; spinButton.disabled = true;
+      winDisplay.textContent=''; clearWinAnimations();
+      spinTotalWin = 0; updateSpinTotalWinDisplay();
+
+      if (!inBonus){ balance -= BET_AMOUNTS[currentBetIndex]; updateBalanceDisplay(); }
+      if (hasTone()) spinSound.triggerAttackRelease('8n');
+
+      await initialDrop();
+      await tumbleLoop();
+    }
+
+    async function initialDrop(){
+      currentReelSymbols = Array.from({length:REEL_COUNT},()=>Array.from({length:SYMBOLS_PER_REEL},getRandomSymbolData));
+      for (let i=0;i<REEL_COUNT;i++){
+        const holder = reelsContainer.children[i].querySelector('.reel-symbols');
+        holder.innerHTML='';
+        currentReelSymbols[i].forEach(sd=>{
+          const el=createSymbolElement(sd);
+          el.style.transform='translateY(-'+ ((SYMBOLS_PER_REEL+2)*CELL_PX) +'px)';
+          holder.appendChild(el);
+        });
+      }
+      void reelsContainer.offsetHeight;
+      const drops=[];
+      for (let i=0;i<REEL_COUNT;i++){
+        const holder=reelsContainer.children[i].querySelector('.reel-symbols');
+        drops.push(new Promise(res=>{
+          setTimeout(()=>{
+            [...holder.children].forEach(ch=>{
+              ch.style.transition='transform .6s cubic-bezier(.25,1,.5,1)';
+              ch.style.transform='translateY(0)';
+            });
+            setTimeout(res,650);
+          },80*i);
+        }));
+      }
+      await Promise.all(drops);
+      renderBoardToDOM(currentReelSymbols);
+    }
+
+    async function tumbleLoop(){
+      const { totalWin, winningPositions, scatterCount } = evaluateBoard(currentReelSymbols);
+
+      if (totalWin>0){
+        spinTotalWin += totalWin; balance += totalWin;
+        winDisplay.textContent = `WIN: ${totalWin}`;
+        updateSpinTotalWinDisplay(); updateBalanceDisplay();
+        if (hasTone()) winSound.triggerAttackRelease(['C4','E4','G4','C5'],'8n');
+        animateWinningSymbols(winningPositions);
+
+        await sleep(550);
+        await clearWinningSymbols(winningPositions);
+        if (hasTone()) tumbleSound.triggerAttackRelease('C1','8n');
+
+        const newBoard = tumbleBoard(currentReelSymbols, winningPositions);
+        await animateTumble(newBoard);
+        currentReelSymbols = newBoard;
+
+        return tumbleLoop();
+      }
+
+      if (!inBonus && scatterCount>=4){
+        startBonus(scatterCount);
+      } else {
+        endSpinOrContinueBonus();
+      }
+    }
+
+    function endSpinOrContinueBonus(){
+      if (inBonus){
+        bonusSessionTotal += spinTotalWin;
+        updateBonusUI();
+      }
+
+      logResult(BET_AMOUNTS[currentBetIndex], Math.round(spinTotalWin), 'spin', inBonus ? '(Bonus spin)' : null);
+
+      if (inBonus){
+        bonusSpinsLeft--;
+        updateBonusUI();
+        if (bonusSpinsLeft>0){
+          isSpinning=false; setTimeout(spin, 550);
+          return;
+        } else {
+          logResult(0, Math.round(bonusSessionTotal), 'bonus-total', 'SUPER SPINS total');
+          inBonus=false; updateBonusUI();
+          bonusSessionTotal = 0;
+        }
+      }
+
+      isSpinning=false; spinButton.disabled=false;
+    }
+
+    function startBonus(scCount){
+      bonusSpinsLeft = (6 + (Math.random()*10|0)); // 6–15
+      inBonus = true;
+      bonusSessionTotal = 0;
+      updateBonusUI();
+      winDisplay.textContent = `${scCount} SCATTERS! SUPER SPINS!`;
+      if (hasTone()) scatterSound.triggerAttackRelease('C5','8n');
+
+      logResult(0, bonusSpinsLeft, 'bonus-start', `SUPER SPINS started (${bonusSpinsLeft} spins)`);
+      setTimeout(()=>{ isSpinning=false; spin(); }, 700);
+    }
+
+    // ===== SCORING =====
+    function evaluateBoard(board){
+      const posBy = {};
+      let scatterCount = 0;
+      for (let c=0;c<REEL_COUNT;c++){
+        for (let r=0;r<SYMBOLS_PER_REEL;r++){
+          const s = board[c][r];
+          if (s.symbol==='✨'){ scatterCount++; continue; }
+          (posBy[s.symbol] ||= []).push({reel:c,row:r,multiplier:s.multiplier});
+        }
+      }
+      let totalWin=0; const winningPositions=[];
+      for (const sym of Object.keys(posBy)){
+        const count = posBy[sym].length;
+        if (count>=6){
+          const scale = PAY_SCALE[Math.min(count,15)];
+          const base = (SYMBOLS[sym].payout/10) * scale * BET_AMOUNTS[currentBetIndex];
+          let product = 1;
+          for (const p of posBy[sym]) product *= (p.multiplier>1?p.multiplier:1);
+          product = Math.min(product, MULT_CAP);
+          const comboWin = Math.max(0, Math.round(base * product));
+          totalWin += comboWin;
+          winningPositions.push(...posBy[sym].map(p=>({reel:p.reel,row:p.row})));
+        }
+      }
+      return { totalWin: Math.round(totalWin), winningPositions, scatterCount };
+    }
+
+    async function clearWinningSymbols(positions){
+      const byReel = groupBy(positions, p=>p.reel);
+      for (const [rs, list] of Object.entries(byReel)){
+        const holder = reelsContainer.children[+rs].querySelector('.reel-symbols');
+        list.forEach(({row})=>{ const el = holder.children[row]; if(el) el.classList.add('clearing'); });
+      }
+      await sleep(260);
+      for (const [rs, list] of Object.entries(byReel)){
+        const holder = reelsContainer.children[+rs].querySelector('.reel-symbols');
+        list.sort((a,b)=>b.row-a.row).forEach(({row})=>{ const el=holder.children[row]; if(el) el.remove(); });
+      }
+    }
+
+    function tumbleBoard(board, cleared){
+      const nb = board.map(col=>col.slice());
+      for (let c=0;c<REEL_COUNT;c++){
+        const clearedRows = cleared.filter(p=>p.reel===c).map(p=>p.row).sort((a,b)=>a-b);
+        if (!clearedRows.length) continue;
+        const remaining = nb[c].filter((_,r)=>!clearedRows.includes(r));
+        const newTop = Array.from({length:clearedRows.length}, getRandomSymbolData);
+        nb[c] = [...newTop, ...remaining];
+      }
+      return nb;
+    }
+
+    async function animateTumble(newBoard){
+      for (let c=0;c<REEL_COUNT;c++){
+        const holder = reelsContainer.children[c].querySelector('.reel-symbols');
+        const added = newBoard[c].length - holder.children.length;
+        if (added>0){
+          const slice = newBoard[c].slice(0,added).slice().reverse();
+          slice.forEach(sd=>{
+            const el = createSymbolElement(sd);
+            el.style.transform = `translateY(-${added*CELL_PX}px)`;
+            holder.prepend(el);
+          });
+        }
+        void holder.offsetHeight;
+        [...holder.children].forEach(el=>{
+          el.style.transition='transform .45s cubic-bezier(.5,0,.5,1)';
+          el.style.transform='translateY(0)';
+        });
+      }
+      await sleep(450);
+      renderBoardToDOM(newBoard);
+    }
+
+    // ===== UTIL =====
+    function groupBy(arr, fn){ const m={}; for(const x of arr){ const k=fn(x); (m[k]=m[k]||[]).push(x); } return m; }
+    const sleep = ms => new Promise(r=>setTimeout(r,ms));
+    function logResult(bet, amount, type, msg=null){
+      spinCounter++;
+      const li=document.createElement('li');
+      li.className=`log-item ${type} p-1 rounded flex justify-between`;
+      let left;
+      if (type==='bonus-start'){
+        left = `#${spinCounter}: ${msg}`;
+      } else if (type==='bonus-total'){
+        left = `#${spinCounter}: ${msg}: ${amount}`;
+      } else {
+        left = `#${spinCounter}: Bet ${bet} - Won ${amount}${msg ? ' ' + msg : ''}`;
+      }
+      li.innerHTML = `<span>${left}</span><span>${new Date().toLocaleTimeString()}</span>`;
+      if (historyLog.firstElementChild && historyLog.firstElementChild.innerText.includes('...')) historyLog.innerHTML='';
+      historyLog.prepend(li); if (historyLog.children.length>120) historyLog.lastChild.remove();
+    }
+
+    // ===== BOOT =====
+    init();
+    window.addEventListener('resize', applyLayoutVars);
+
+    // ===== EVENTS =====
+    spinButton.addEventListener('click', spin);
+    betUpButton.addEventListener('click', ()=>handleBetChange(1));
+    betDownButton.addEventListener('click', ()=>handleBetChange(-1));
+    window.addEventListener('keydown', (e)=>{
+      if ((e.code==='Space' || e.key===' ') && !e.repeat){
+        const tag = (document.activeElement?.tagName||'').toLowerCase();
+        if (tag==='input' || tag==='textarea' || document.activeElement?.isContentEditable) return;
+        e.preventDefault();
+        if (!isSpinning) spinButton.click();
+      }
+    });
+  });
+  </script>
+</body>
+</html>
